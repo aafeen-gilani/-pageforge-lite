@@ -1,8 +1,6 @@
 #pragma once
 #include <algorithm>
-#include <cstdint>
 #include <cstdio>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -16,10 +14,6 @@ namespace pf {
 class HashIndex {
  public:
   static constexpr std::size_t kBucketSize = 4;
-  // Guard: hash(k) = k, so keys that agree on many low bits (0, 2^40, 2^41, ...)
-  // would keep doubling the directory until memory runs out (and 1 << 64 is UB).
-  // 2^24 slots is far beyond the supplied workloads (idx_point needs depth 12).
-  static constexpr int kMaxGlobalDepth = 24;
 
   explicit HashIndex(PageAccessor& io) : io_(io) {
     dir_ = {1, 2};  // global depth 1, buckets on pages 1 and 2
@@ -91,10 +85,6 @@ class HashIndex {
   void Split(PageId old_page) {
     int ld = buckets_[old_page].depth;
     if (ld == gd_) {  // double the directory: new half copies the old half
-      if (gd_ >= kMaxGlobalDepth)
-        throw std::runtime_error("extendible hash: global depth would exceed " +
-                                 std::to_string(kMaxGlobalDepth) +
-                                 " (too many keys share their low bits)");
       std::vector<PageId> copy = dir_;
       dir_.insert(dir_.end(), copy.begin(), copy.end());
       ++gd_;
