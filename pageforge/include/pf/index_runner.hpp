@@ -1,6 +1,4 @@
 #pragma once
-#include <cerrno>
-#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -19,19 +17,6 @@ struct IndexResult {
   PoolStats stats;
   std::vector<std::string> dump;  // filled only when dump == true
 };
-
-// Reads one whole integer token. "1.5", "2abc" or an out-of-range number is an
-// error instead of being silently truncated to 1 / 2 / INT64_MAX.
-inline bool ReadKey(std::istream& in, Key& out) {
-  std::string t;
-  if (!(in >> t)) return false;
-  errno = 0;
-  char* end = nullptr;
-  long long v = std::strtoll(t.c_str(), &end, 10);
-  if (end == t.c_str() || *end != '\0' || errno == ERANGE) return false;
-  out = static_cast<Key>(v);
-  return true;
-}
 
 // Runs an operations file (I/G/D/S lines) on one index through a buffer pool.
 inline IndexResult RunIndex(const std::string& ops_path, const std::string& kind,
@@ -58,13 +43,10 @@ inline IndexResult RunIndex(const std::string& ops_path, const std::string& kind
     std::size_t s = line.find_first_not_of(" \t\r");
     if (s == std::string::npos || line[s] == '#') continue;
     std::istringstream ss(line);
-    std::string tok, extra;
+    char op;
     Key a = 0, b = 0;
-    bool ok = static_cast<bool>(ss >> tok) && tok.size() == 1;
-    const char op = ok ? tok[0] : '?';
-    if (ok) ok = ReadKey(ss, a);
-    if (ok && op == 'S') ok = ReadKey(ss, b);
-    if (ok && (ss >> extra)) ok = false;  // trailing tokens, e.g. "I 5 6"
+    bool ok = static_cast<bool>(ss >> op >> a);
+    if (ok && op == 'S') ok = static_cast<bool>(ss >> b);
     if (!ok) throw std::runtime_error("bad ops line " + std::to_string(lineno) + ": " + line);
     switch (op) {
       case 'I': is_hash ? hash.Insert(a) : btree.Insert(a); break;
